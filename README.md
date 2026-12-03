@@ -36,7 +36,7 @@ chmod +x install.sh
 
 安装完成后，**不需要记忆或手动敲任何命令**，照常在 Antigravity 对话即可：
 - **聊重大方案 / 架构选型**：Antigravity 自动并发找 Claude 独立出第二套方案，对比合并后只给你看结论与分歧点。
-- **派发独立后端 / 算法 / GIS 模块**：Antigravity 定好接口和验收标准，建隔离 `git worktree` 派给 Codex 后台写，写完后自己读 diff 跑测试。
+- **派发独立后端 / 算法 / 数据处理模块**：Antigravity 定好接口和验收标准，建隔离 `git worktree` 派给 Codex 后台写，写完后自己读 diff 跑测试。
 - **合并到 GitLab / Gitee 主分支前**：自动跑最多 2 轮 `codex-review` 并修复缺陷。
 - **红线兜底**：碰到「先问清单」（删数据、停服、花钱、对外发消息、改方向、改密钥/权限）自动停下请示，其余直接推进到底。
 

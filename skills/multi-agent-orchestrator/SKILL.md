@@ -2,7 +2,7 @@
 name: multi-agent-orchestrator
 description: >-
   Antigravity 主控的多 Agent 编排技能。用于重大方案双模型交叉评审（调用 claude-ask）、
-  在隔离 git worktree 中向 Codex 派发独立后端/算法/GIS/数据处理模块（调用 codex-worker），
+  在隔离 git worktree 中向 Codex 派发独立后端/算法/数据处理模块（调用 codex-worker），
   以及合并到自建 GitLab / Gitee 主分支前的自动代码审查（调用 codex-review，最多 2 轮）。
 ---
 
@@ -17,7 +17,7 @@ description: >-
 | 小改动、修 Bug、几十行调整、前端与交互、接口联调、页面验收 | **Antigravity 自己做** | 无需外部 CLI | 直接完成并核实 |
 | 重大方案、架构改造、技术选型、跨项目排期评估 | **Antigravity + Claude 并行** | `claude-ask --dir <目录> "<原话与背景>"` | 独立各出一份方案，逐条对比合并后给总监拍板 |
 | 界面文案与交互走查（大改版时，改几个字不用） | **Antigravity 先做 + Claude 审** | `claude-ask --copy --dir <目录> "<页面目标与现状>"` | 对照真实功能核实后择优采纳 |
-| 接口已定死的独立成块模块（后端服务、算法、无人机/GIS 数据处理、性能优化、批量脚本） | **Codex 后台执行** | `codex-worker <worktree目录> "<完整派活单>"` | 定接口与验收标准、建 worktree、读 diff、跑测试、合并 |
+| 接口已定死的独立成块模块（后端服务、算法、数据处理、性能优化、批量脚本） | **Codex 后台执行** | `codex-worker <worktree目录> "<完整派活单>"` | 定接口与验收标准、建 worktree、读 diff、跑测试、合并 |
 | 合并到自建 GitLab / Gitee 主分支前的代码审查 | **Codex 自动审查（最多 2 轮）** | `codex-review --dir <仓库> --base <主分支>` | 逐条核实意见、修复真实缺陷、拒绝误报 |
 
 ## 二、重大方案双模型评审 SOP（`claude-ask`）
