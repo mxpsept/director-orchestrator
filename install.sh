@@ -21,7 +21,7 @@ check_env() {
       ver=$("$cmd" --version 2>/dev/null | head -n 1 || true)
       echo "  [OK] $cmd -> $(command -v "$cmd") ${ver:+($ver)}"
     else
-      echo "  [未安装] $cmd（缺失时对应派活会自动降级由 Antigravity 自行完成）"
+      echo "  [未安装] ${cmd}（缺失时对应派活会自动降级由 Antigravity 自行完成）"
     fi
   done
 
@@ -45,7 +45,7 @@ do_uninstall() {
       echo "  已移除命令软链: $BIN_DEST/$s"
     fi
   done
-  echo "卸载完成（源码目录未删除：$SCRIPT_DIR）。"
+  echo "卸载完成（源码目录未删除：${SCRIPT_DIR}）。"
 }
 
 do_install() {

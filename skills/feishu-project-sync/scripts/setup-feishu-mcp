@@ -65,7 +65,7 @@ PY
 
 interactive_setup() {
   echo "=== 飞书官方 MCP 本机私有配置 ==="
-  echo "说明：App ID 与 App Secret 仅写入本机 $MCP_CONFIG，不会进入任何 Git 仓库。"
+  echo "说明：App ID 与 App Secret 仅写入本机 ${MCP_CONFIG}，不会进入任何 Git 仓库。"
   echo ""
 
   read -r -p "请输入飞书 App ID (例如 cli_xxxx): " APP_ID
