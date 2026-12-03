@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# codex-review: Platform-agnostic code review wrapper around `codex review`.
+# Works identically with self-hosted GitLab, Gitee, and GitHub repositories.
+#
+# Usage:
+#   codex-review [--dir <repo_dir>] [--uncommitted | --base <branch> | --commit <sha>] ["<custom_prompt>"]
+
+usage() {
+  cat <<'EOF'
+Usage:
+  codex-review [--dir <repo_dir>] [--uncommitted | --base <branch> | --commit <sha>] ["<custom_prompt>"]
+
+Options:
+  --dir <path>          Git repository directory (default: current directory)
+  --uncommitted         Review staged, unstaged, and untracked changes (default if no scope flag given)
+  --base <branch>       Review branch diff against <branch> (e.g. main, master, develop)
+  --commit <sha>        Review changes introduced by a specific commit
+  -h, --help            Show this help message
+EOF
+}
+
+if ! command -v codex >/dev/null 2>&1; then
+  echo "[codex-review] Error: 'codex' CLI not found in PATH. Please install Codex CLI or review manually." >&2
+  exit 127
+fi
+
+REPO_DIR="$(pwd)"
+SCOPE_FLAG=""
+SCOPE_ARG=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir)
+      REPO_DIR="$2"
+      shift 2
+      ;;
+    --uncommitted)
+      SCOPE_FLAG="--uncommitted"
+      SCOPE_ARG=""
+      shift
+      ;;
+    --base)
+      SCOPE_FLAG="--base"
+      SCOPE_ARG="$2"
+      shift 2
+      ;;
+    --commit)
+      SCOPE_FLAG="--commit"
+      SCOPE_ARG="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[codex-review] Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ ! -d "$REPO_DIR" ]]; then
+  echo "[codex-review] Error: Directory does not exist: $REPO_DIR" >&2
+  exit 2
+fi
+
+if [[ -z "$SCOPE_FLAG" ]]; then
+  SCOPE_FLAG="--uncommitted"
+fi
+
+DEFAULT_PROMPT="请作为严格的高级代码审查员，用简洁中文审查本次改动。重点关注：1) 逻辑缺陷、边界条件与回归风险；2) 并发、安全与资源泄漏；3) 是否漏改了同类入口、配置或测试。只报告有实质影响的问题，每条写清位置、影响和建议改法；如无阻塞性问题请明确说明「通过」。"
+PROMPT="${*:-$DEFAULT_PROMPT}"
+
+CMD=(codex review "$SCOPE_FLAG")
+if [[ -n "$SCOPE_ARG" ]]; then
+  CMD+=("$SCOPE_ARG")
+fi
+
+(
+  cd "$REPO_DIR"
+  "${CMD[@]}" "$PROMPT"
+)

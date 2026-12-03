@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# codex-worker: Sandboxed worker wrapper around Codex CLI for isolated git worktrees.
+# Usage:
+#   codex-worker [--model <model>] <worktree_dir> "<task_prompt>"
+#   codex-worker --resume <session_id> [--model <model>] <worktree_dir> "<followup_prompt>"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  codex-worker [--model <model>] <worktree_dir> "<task_prompt>"
+  codex-worker --resume <session_id> [--model <model>] <worktree_dir> "<followup_prompt>"
+
+Options:
+  --resume <id>         Resume an existing Codex exec session
+  --model <model>       Override Codex model (optional)
+  -h, --help            Show this help message
+
+Notes:
+  - Runs Codex with '-s workspace-write' so writes stay confined to <worktree_dir>.
+  - Never invokes danger-full-access. Dependency installs, network tests, and git push
+    remain the orchestrator's responsibility.
+EOF
+}
+
+if ! command -v codex >/dev/null 2>&1; then
+  echo "[codex-worker] Error: 'codex' CLI not found in PATH. Please install Codex CLI or execute the task directly." >&2
+  exit 127
+fi
+
+RESUME_ID=""
+MODEL=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --resume)
+      RESUME_ID="$2"
+      shift 2
+      ;;
+    --model)
+      MODEL="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[codex-worker] Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -lt 2 ]]; then
+  echo "[codex-worker] Error: Requires <worktree_dir> and <task_prompt>." >&2
+  usage >&2
+  exit 2
+fi
+
+WORKTREE_DIR="$1"
+shift
+PROMPT="$*"
+
+if [[ ! -d "$WORKTREE_DIR" ]]; then
+  echo "[codex-worker] Error: Worktree directory does not exist: $WORKTREE_DIR" >&2
+  exit 2
+fi
+
+if [[ -n "$RESUME_ID" ]]; then
+  CMD=(codex exec resume "$RESUME_ID")
+  if [[ -n "$MODEL" ]]; then
+    CMD+=(-m "$MODEL")
+  fi
+  (
+    cd "$WORKTREE_DIR"
+    "${CMD[@]}" "$PROMPT"
+  )
+else
+  CMD=(codex exec -C "$WORKTREE_DIR" -s workspace-write)
+  if [[ -n "$MODEL" ]]; then
+    CMD+=(-m "$MODEL")
+  fi
+  "${CMD[@]}" "$PROMPT"
+fi

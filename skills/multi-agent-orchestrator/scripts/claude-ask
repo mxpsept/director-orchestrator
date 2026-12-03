@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# claude-ask: Read-only second-opinion advisor wrapper around Claude Code CLI.
+# Usage:
+#   claude-ask [--dir <path>] [--model <model>] [--resume <session_id>] [--copy] "<prompt>"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  claude-ask [--dir <path>] [--model <model>] [--resume <session_id>] [--copy] "<prompt>"
+
+Options:
+  --dir <path>          Working directory for Claude to inspect (default: current directory)
+  --model <model>       Override Claude model (optional)
+  --resume <id>         Resume an existing Claude session ID
+  --copy                Activate UX/copywriting advisor framing
+  -h, --help            Show this help message
+EOF
+}
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "[claude-ask] Error: 'claude' CLI not found in PATH. Please install Claude Code or fall back to single-agent mode." >&2
+  exit 127
+fi
+
+TARGET_DIR="$(pwd)"
+MODEL=""
+RESUME_ID=""
+COPY_MODE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir)
+      TARGET_DIR="$2"
+      shift 2
+      ;;
+    --model)
+      MODEL="$2"
+      shift 2
+      ;;
+    --resume)
+      RESUME_ID="$2"
+      shift 2
+      ;;
+    --copy)
+      COPY_MODE=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[claude-ask] Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -eq 0 ]]; then
+  echo "[claude-ask] Error: Missing prompt." >&2
+  usage >&2
+  exit 2
+fi
+
+PROMPT="$*"
+
+if [[ ! -d "$TARGET_DIR" ]]; then
+  echo "[claude-ask] Error: Directory does not exist: $TARGET_DIR" >&2
+  exit 2
+fi
+
+SYSTEM_APPENDIX="你是独立技术顾问，负责提供第二意见。请基于给定目录中的真实代码与事实独立分析，不要臆测；如有未核实的判断请明确标注「推测」。结论用简洁中文输出，直击核心方案、利弊权衡与潜在风险。"
+if [[ "$COPY_MODE" -eq 1 ]]; then
+  SYSTEM_APPENDIX="你是交互与产品文案顾问。请站在终端使用者的角度审视当前界面交互与文案，只指出真实影响理解或操作效率的问题并给出直接可替换的精简改法，用简洁中文输出。"
+fi
+
+CMD=(claude -p --permission-mode plan --append-system-prompt "$SYSTEM_APPENDIX")
+
+if [[ -n "$MODEL" ]]; then
+  CMD+=(--model "$MODEL")
+fi
+
+if [[ -n "$RESUME_ID" ]]; then
+  CMD+=(--resume "$RESUME_ID")
+fi
+
+(
+  cd "$TARGET_DIR"
+  "${CMD[@]}" "$PROMPT"
+)
