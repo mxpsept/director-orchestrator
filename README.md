@@ -21,6 +21,8 @@ director-orchestrator/
 │       └── scripts/
 │           └── setup-feishu-mcp                    # 飞书官方 MCP 本机私有配置与 OAuth 登录脚本
 ├── install.sh                                      # 一键安装 / 体检 / 卸载脚本
+├── docs/
+│   └── WORKFLOW_GUIDE.md                           # 日常需求设计与开发协作教学手册（含提问模板）
 └── README.md
 ```
 
@@ -47,6 +49,8 @@ setup-feishu-mcp
 脚本会交互式引导你输入 `App ID` 与 `App Secret`，将其以 `600` 权限仅写入本机私有文件 `~/.gemini/config/mcp_config.json`（**绝不进入本仓库**），并自动拉起浏览器完成 OAuth 个人授权。后续授权过期时运行 `setup-feishu-mcp --login` 即可刷新。
 
 ## 日常怎么用
+
+> 完整上手教程、全景流程图与 5 大高频场景提问模板，请直接阅读：**[日常协作教学手册（docs/WORKFLOW_GUIDE.md）](./docs/WORKFLOW_GUIDE.md)**。
 
 安装完成后，**不需要记忆或手动敲任何命令**，照常在 Antigravity 对话即可：
 - **聊重大方案 / 架构选型**：Antigravity 自动并发找 Claude 独立出第二套方案，对比合并后只给你看结论与分歧点。
