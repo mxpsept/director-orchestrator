@@ -10,12 +10,16 @@ director-orchestrator/
 ├── rules/
 │   └── AGENTS.md                                   # 主控行为规则（汇报风格、先问清单、改全与核实）
 ├── skills/
-│   └── multi-agent-orchestrator/
-│       ├── SKILL.md                                # 派活与审查编排指南
+│   ├── multi-agent-orchestrator/
+│   │   ├── SKILL.md                                # 派活与审查编排指南
+│   │   └── scripts/
+│   │       ├── claude-ask                          # Claude 只读顾问封装（第二意见 / 交互文案审稿）
+│   │       ├── codex-worker                        # Codex 沙箱派活封装（配合 git worktree）
+│   │       └── codex-review                        # Codex 通用代码审查封装（GitLab / Gitee / GitHub）
+│   └── feishu-project-sync/
+│       ├── SKILL.md                                # 飞书项目进度、多维表格、文档与群消息汇总技能
 │       └── scripts/
-│           ├── claude-ask                          # Claude 只读顾问封装（第二意见 / 交互文案审稿）
-│           ├── codex-worker                        # Codex 沙箱派活封装（配合 git worktree）
-│           └── codex-review                        # Codex 通用代码审查封装（GitLab / Gitee / GitHub）
+│           └── setup-feishu-mcp                    # 飞书官方 MCP 本机私有配置与 OAuth 登录脚本
 ├── install.sh                                      # 一键安装 / 体检 / 卸载脚本
 └── README.md
 ```
@@ -29,8 +33,18 @@ chmod +x install.sh
 
 脚本会自动完成三件事：
 1. 将本插件软链到 `~/.gemini/config/plugins/director-orchestrator`（Antigravity 自动发现并启用）。
-2. 将 `claude-ask`、`codex-worker`、`codex-review` 软链到 `~/.local/bin/`。
+2. 将 `claude-ask`、`codex-worker`、`codex-review`、`setup-feishu-mcp` 软链到 `~/.local/bin/`。
 3. 运行环境体检，检查 `claude`、`codex`、`git` 是否就绪（缺少某个 CLI 时会自动降级，不影响主控运行）。
+
+### 可选：一键接入飞书官方 MCP
+
+如果你使用飞书管理多维表格、云文档、知识库、任务或项目群，在飞书开放平台准备好企业自建应用（重定向 URL 配为 `http://localhost:3000/callback`）后，直接在本机终端运行：
+
+```bash
+setup-feishu-mcp
+```
+
+脚本会交互式引导你输入 `App ID` 与 `App Secret`，将其以 `600` 权限仅写入本机私有文件 `~/.gemini/config/mcp_config.json`（**绝不进入本仓库**），并自动拉起浏览器完成 OAuth 个人授权。后续授权过期时运行 `setup-feishu-mcp --login` 即可刷新。
 
 ## 日常怎么用
 

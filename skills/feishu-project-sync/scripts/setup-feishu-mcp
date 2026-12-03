@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# setup-feishu-mcp: Configure official Feishu/Lark MCP (@larksuiteoapi/lark-mcp)
+# in local ~/.gemini/config/mcp_config.json (never committed to git) and run OAuth login.
+
+MCP_CONFIG="$HOME/.gemini/config/mcp_config.json"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  setup-feishu-mcp           Interactive setup: save credentials to local mcp_config.json & run OAuth login
+  setup-feishu-mcp --login   Only refresh Feishu OAuth login using saved credentials in mcp_config.json
+  setup-feishu-mcp --status  Check whether lark-mcp is configured in local mcp_config.json
+EOF
+}
+
+if ! command -v npx >/dev/null 2>&1; then
+  echo "[setup-feishu-mcp] Error: 'npx' not found. Please install Node.js first." >&2
+  exit 127
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[setup-feishu-mcp] Error: 'python3' not found." >&2
+  exit 127
+fi
+
+check_status() {
+  if [[ ! -f "$MCP_CONFIG" ]]; then
+    echo "未找到本机 MCP 配置文件: $MCP_CONFIG"
+    exit 1
+  fi
+  python3 - "$MCP_CONFIG" <<'PY'
+import json, sys
+p = sys.argv[1]
+with open(p, "r", encoding="utf-8") as f:
+    data = json.load(f)
+srv = data.get("mcpServers", {}).get("lark-mcp")
+if not srv:
+    print("mcp_config.json 存在，但尚未配置 lark-mcp。")
+    sys.exit(1)
+args = srv.get("args", [])
+app_id = args[args.index("-a") + 1] if "-a" in args and args.index("-a") + 1 < len(args) else "(unknown)"
+print(f"[OK] lark-mcp 已配置在 {p} (App ID: {app_id})")
+PY
+}
+
+refresh_login() {
+  if [[ ! -f "$MCP_CONFIG" ]]; then
+    echo "[setup-feishu-mcp] 未找到配置，请先运行 setup-feishu-mcp 完成初始化。" >&2
+    exit 1
+  fi
+  read -r APP_ID APP_SECRET < <(python3 - "$MCP_CONFIG" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    args = json.load(f).get("mcpServers", {}).get("lark-mcp", {}).get("args", [])
+if "-a" not in args or "-s" not in args:
+    sys.exit(1)
+print(args[args.index("-a") + 1], args[args.index("-s") + 1])
+PY
+)
+  echo "正在启动飞书 OAuth 授权登录（浏览器打开后请点击确认授权）..."
+  npx -y @larksuiteoapi/lark-mcp login -a "$APP_ID" -s "$APP_SECRET"
+}
+
+interactive_setup() {
+  echo "=== 飞书官方 MCP 本机私有配置 ==="
+  echo "说明：App ID 与 App Secret 仅写入本机 $MCP_CONFIG，不会进入任何 Git 仓库。"
+  echo ""
+
+  read -r -p "请输入飞书 App ID (例如 cli_xxxx): " APP_ID
+  if [[ -z "$APP_ID" ]]; then
+    echo "[错误] App ID 不能为空。" >&2
+    exit 2
+  fi
+
+  read -r -s -p "请输入飞书 App Secret (输入时不回显): " APP_SECRET
+  echo ""
+  if [[ -z "$APP_SECRET" ]]; then
+    echo "[错误] App Secret 不能为空。" >&2
+    exit 2
+  fi
+
+  mkdir -p "$(dirname "$MCP_CONFIG")"
+
+  python3 - "$MCP_CONFIG" "$APP_ID" "$APP_SECRET" <<'PY'
+import json, os, sys
+
+config_path, app_id, app_secret = sys.argv[1], sys.argv[2], sys.argv[3]
+data = {}
+if os.path.exists(config_path):
+    with open(config_path, "r", encoding="utf-8") as f:
+        content = f.read().strip()
+        if content:
+            data = json.loads(content)
+
+data.setdefault("mcpServers", {})
+data["mcpServers"]["lark-mcp"] = {
+    "command": "npx",
+    "args": [
+        "-y",
+        "@larksuiteoapi/lark-mcp",
+        "mcp",
+        "-a",
+        app_id,
+        "-s",
+        app_secret,
+        "--oauth",
+        "--token-mode",
+        "auto",
+    ],
+}
+
+with open(config_path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+
+os.chmod(config_path, 0o600)
+print(f"[OK] 已写入本机私有配置（权限 600）: {config_path}")
+PY
+
+  echo ""
+  echo "正在启动飞书 OAuth 个人授权（请确保开放平台已添加重定向 URL: http://localhost:3000/callback）..."
+  npx -y @larksuiteoapi/lark-mcp login -a "$APP_ID" -s "$APP_SECRET"
+
+  echo ""
+  echo "飞书 MCP 配置与授权完成！重开或新建 Antigravity 对话即可直接使用飞书工具。"
+}
+
+case "${1:-setup}" in
+  --login)
+    refresh_login
+    ;;
+  --status)
+    check_status
+    ;;
+  setup|--setup)
+    interactive_setup
+    ;;
+  -h|--help)
+    usage
+    ;;
+  *)
+    echo "Unknown option: $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

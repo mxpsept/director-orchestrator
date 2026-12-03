@@ -11,7 +11,8 @@ PLUGIN_NAME="director-orchestrator"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DEST="$HOME/.gemini/config/plugins/$PLUGIN_NAME"
 BIN_DEST="$HOME/.local/bin"
-SCRIPTS=(claude-ask codex-worker codex-review)
+ORCH_SCRIPTS=(claude-ask codex-worker codex-review)
+FEISHU_SCRIPTS=(setup-feishu-mcp)
 
 check_env() {
   echo "=== 环境体检 ==="
@@ -38,7 +39,7 @@ do_uninstall() {
     rm "$PLUGIN_DEST"
     echo "  已移除插件软链: $PLUGIN_DEST"
   fi
-  for s in "${SCRIPTS[@]}"; do
+  for s in "${ORCH_SCRIPTS[@]}" "${FEISHU_SCRIPTS[@]}"; do
     if [[ -L "$BIN_DEST/$s" ]]; then
       rm "$BIN_DEST/$s"
       echo "  已移除命令软链: $BIN_DEST/$s"
@@ -51,8 +52,11 @@ do_install() {
   mkdir -p "$HOME/.gemini/config/plugins" "$BIN_DEST"
 
   # Ensure helper scripts are executable
-  for s in "${SCRIPTS[@]}"; do
+  for s in "${ORCH_SCRIPTS[@]}"; do
     chmod +x "$SCRIPT_DIR/skills/multi-agent-orchestrator/scripts/$s"
+  done
+  for s in "${FEISHU_SCRIPTS[@]}"; do
+    chmod +x "$SCRIPT_DIR/skills/feishu-project-sync/scripts/$s"
   done
 
   # Symlink plugin directory
@@ -65,8 +69,13 @@ do_install() {
   echo "  [OK] 插件已链接: $PLUGIN_DEST -> $SCRIPT_DIR"
 
   # Symlink helper scripts to ~/.local/bin
-  for s in "${SCRIPTS[@]}"; do
+  for s in "${ORCH_SCRIPTS[@]}"; do
     src="$SCRIPT_DIR/skills/multi-agent-orchestrator/scripts/$s"
+    ln -sfn "$src" "$BIN_DEST/$s"
+    echo "  [OK] 命令已链接: $BIN_DEST/$s"
+  done
+  for s in "${FEISHU_SCRIPTS[@]}"; do
+    src="$SCRIPT_DIR/skills/feishu-project-sync/scripts/$s"
     ln -sfn "$src" "$BIN_DEST/$s"
     echo "  [OK] 命令已链接: $BIN_DEST/$s"
   done
