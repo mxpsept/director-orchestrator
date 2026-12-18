@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# auto-dev-loop: Automated L2 development -> test -> Codex review -> self-healing rework loop.
+# Runs an isolated worker (opencode or codex), executes optional test/build verification,
+# runs `codex-review`, and automatically feeds failure logs or blocking review findings
+# back to the worker for up to --max-rounds (default: 2) before returning a clean report.
+#
+# Usage:
+#   auto-dev-loop --dir <worktree_dir> [--worker opencode|codex] [--base <branch>] \
+#                 [--test-cmd "<cmd>"] [--max-rounds 2] "<task_prompt>"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  auto-dev-loop --dir <worktree_dir> [options] "<task_prompt>"
+
+Options:
+  --dir <path>          Isolated git worktree directory (required)
+  --worker <name>       Worker agent: opencode (default) or codex
+  --model <id>          Optional model override passed to the worker
+  --base <branch>       Base branch for codex-review (default: --uncommitted)
+  --test-cmd <cmd>      Verification command run in <worktree_dir> after each round (optional)
+  --max-rounds <N>      Maximum rework rounds after initial implementation (default: 2)
+  -h, --help            Show this help message
+
+Exit codes:
+  0  Implementation passed verification and codex-review
+  1  Max rounds reached with remaining test failures or review findings
+  2  Invalid arguments
+EOF
+}
+
+WORKTREE_DIR=""
+WORKER="opencode"
+MODEL=""
+BASE_BRANCH=""
+TEST_CMD=""
+MAX_ROUNDS=2
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir)
+      WORKTREE_DIR="$2"
+      shift 2
+      ;;
+    --worker)
+      WORKER="$2"
+      shift 2
+      ;;
+    --model)
+      MODEL="$2"
+      shift 2
+      ;;
+    --base)
+      BASE_BRANCH="$2"
+      shift 2
+      ;;
+    --test-cmd)
+      TEST_CMD="$2"
+      shift 2
+      ;;
+    --max-rounds)
+      MAX_ROUNDS="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[auto-dev-loop] Unknown option: ${1}" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ -z "${WORKTREE_DIR}" || $# -eq 0 ]]; then
+  echo "[auto-dev-loop] Error: --dir <worktree_dir> and <task_prompt> are required." >&2
+  usage >&2
+  exit 2
+fi
+
+if [[ ! -d "${WORKTREE_DIR}" ]]; then
+  echo "[auto-dev-loop] Error: Worktree directory does not exist: ${WORKTREE_DIR}" >&2
+  exit 2
+fi
+
+if [[ "${WORKER}" != "opencode" && "${WORKER}" != "codex" ]]; then
+  echo "[auto-dev-loop] Error: --worker must be 'opencode' or 'codex'." >&2
+  exit 2
+fi
+
+TASK_PROMPT="$*"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/auto-dev-loop.XXXXXX")"
+trap 'rm -rf "${LOG_DIR}"' EXIT
+
+run_worker() {
+  local prompt="$1"
+  local out_file="$2"
+  local worker_bin="${SCRIPT_DIR}/${WORKER}-worker"
+  local cmd=("${worker_bin}")
+  if [[ -n "${MODEL}" ]]; then
+    cmd+=(--model "${MODEL}")
+  fi
+  cmd+=("${WORKTREE_DIR}" "${prompt}")
+  "${cmd[@]}" >"${out_file}" 2>&1
+}
+
+run_review() {
+  local out_file="$1"
+  local review_bin="${SCRIPT_DIR}/codex-review"
+  local cmd=("${review_bin}" --dir "${WORKTREE_DIR}")
+  if [[ -n "${BASE_BRANCH}" ]]; then
+    cmd+=(--base "${BASE_BRANCH}")
+  else
+    cmd+=(--uncommitted)
+  fi
+  "${cmd[@]}" >"${out_file}" 2>&1
+}
+
+review_passed() {
+  local review_file="$1"
+  # Pass if reviewer explicitly marks "通过" / "LGTM" / "no issues" and does not flag P0/P1/阻塞
+  if grep -Eiq '(通过|LGTM|no blocking issues|no issues found|没有发现.*阻塞)' "${review_file}" \
+     && ! grep -Eiq '(不通过|未通过|阻塞性问题|必须修复|critical|high severity)' "${review_file}"; then
+    return 0
+  fi
+  return 1
+}
+
+echo "=== [auto-dev-loop] 启动：worker=${WORKER}, max_rounds=${MAX_ROUNDS}, dir=${WORKTREE_DIR} ==="
+
+echo "[auto-dev-loop] 第 0 步：初始开发实现..."
+if ! run_worker "${TASK_PROMPT}" "${LOG_DIR}/worker_init.log"; then
+  echo "[auto-dev-loop] 初始执行失败，日志摘要：" >&2
+  tail -n 30 "${LOG_DIR}/worker_init.log" >&2
+  exit 1
+fi
+
+ROUND=1
+while [[ "${ROUND}" -le "${MAX_ROUNDS}" ]]; do
+  echo "[auto-dev-loop] 第 ${ROUND}/${MAX_ROUNDS} 轮检验与审查..."
+
+  FEEDBACK=""
+
+  # 1. Optional test/build command
+  if [[ -n "${TEST_CMD}" ]]; then
+    echo "  -> 运行验证命令: ${TEST_CMD}"
+    if ! (cd "${WORKTREE_DIR}" && eval "${TEST_CMD}") >"${LOG_DIR}/test_r${ROUND}.log" 2>&1; then
+      echo "  -> [失败] 验证命令未通过"
+      TEST_TAIL="$(tail -n 50 "${LOG_DIR}/test_r${ROUND}.log")"
+      FEEDBACK="【自动测试/构建失败】\n命令：${TEST_CMD}\n报错输出：\n${TEST_TAIL}\n"
+    else
+      echo "  -> [通过] 验证命令绿灯"
+    fi
+  fi
+
+  # 2. Codex code review (only when tests pass or no test cmd given)
+  if [[ -z "${FEEDBACK}" ]]; then
+    echo "  -> 运行 codex-review 严格审查..."
+    if ! run_review "${LOG_DIR}/review_r${ROUND}.log"; then
+      echo "  -> [警告] codex-review 执行异常，请主控人工复核"
+      tail -n 30 "${LOG_DIR}/review_r${ROUND}.log" >&2
+      exit 1
+    fi
+
+    if review_passed "${LOG_DIR}/review_r${ROUND}.log"; then
+      echo "=== [auto-dev-loop] 绿灯通过！（共经历 ${ROUND} 轮检验与审查） ==="
+      echo "--- 改动统计 ---"
+      git -C "${WORKTREE_DIR}" status -s || true
+      echo "--- 审查结论摘要 ---"
+      tail -n 20 "${LOG_DIR}/review_r${ROUND}.log"
+      exit 0
+    else
+      echo "  -> [打回] codex-review 发现待修复问题"
+      REVIEW_BODY="$(cat "${LOG_DIR}/review_r${ROUND}.log")"
+      FEEDBACK="【Codex 代码审查意见（第 ${ROUND} 轮）】\n${REVIEW_BODY}\n"
+    fi
+  fi
+
+  # 3. Rework if rounds remain
+  if [[ "${ROUND}" -lt "${MAX_ROUNDS}" ]]; then
+    echo "  -> 自动打回 ${WORKER} 返工修复..."
+    REWORK_PROMPT="请根据以下自动检验/代码审查发现的问题，在当前目录中逐条精准修复，不要破坏既有接口签名，也不要引入无关改动：\n\n${FEEDBACK}"
+    if ! run_worker "$(printf '%b' "${REWORK_PROMPT}")" "${LOG_DIR}/worker_rework_r${ROUND}.log"; then
+      echo "[auto-dev-loop] 第 ${ROUND} 轮返工执行异常：" >&2
+      tail -n 30 "${LOG_DIR}/worker_rework_r${ROUND}.log" >&2
+      exit 1
+    fi
+  else
+    echo "=== [auto-dev-loop] 已达最大轮次（${MAX_ROUNDS} 轮），仍有未决问题，移交主控介入 ==="
+    printf '%b\n' "${FEEDBACK}"
+    exit 1
+  fi
+
+  ROUND=$((ROUND + 1))
+done

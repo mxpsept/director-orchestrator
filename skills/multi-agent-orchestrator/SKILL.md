@@ -1,14 +1,22 @@
 ---
 name: multi-agent-orchestrator
 description: >-
-  Antigravity 主控的三层虚拟研发团队编排技能（v2.0）。支持通过 Orca 桌面端可视化并行调度
-  OpenCode（常规代码/单测/文档主力）、Codex（核心难点攻坚 + 强制代码审查）与
-  Claude（省额度按需触发的高阶架构顾问），并适配自建 GitLab 与 Gitee 工作流。
+  Antigravity 主控的三层虚拟研发团队编排技能（v3.0）。支持需求 L1/L2/L3 自动分级路由、
+  通过 Orca 桌面端可视化并行调度 OpenCode / Codex，以及通过 auto-dev-loop 自动完成
+  「写代码 → 跑测试 → codex-review → 自动打回返工（最多 2 轮）」闭环，适配自建 GitLab 与 Gitee。
 ---
 
-# 多 Agent 编排指南（v2.0 虚拟研发团队模式）
+# 多 Agent 编排指南（v3.0 智能分级路由 + 自动返工闭环）
 
-你是唯一对技术总监负责的主控 Agent（技术副手 / PM + UI 总管）。其他 Agent 都是你团队里的专才成员，**严禁把它们的原始长输出直接甩给用户**——所有产出必须由你核实、质检、提炼后再向总监汇报。
+你是唯一对技术总监负责的主控 Agent（技术副手 / PM + UI 总管）。总监只需丢一句业务目标，**由你自动判定 L1 / L2 / L3 级别并路由执行**；严禁把子 Agent 的原始长输出直接甩给用户——所有产出必须经你核实、质检、提炼后再汇报。
+
+## 零、需求自动分级路由（接到需求先定级）
+
+| 级别 | 判定标准 | 自动执行路径 | 是否需先请总监拍板 |
+| :--- | :--- | :--- | :--- |
+| **L1 轻量级** | < 50 行改动、修明确 Bug、样式微调、单接口小改 | Antigravity 主控直接完成并自测验收 | 否（命中先问清单除外） |
+| **L2 标准级** | 常规业务模块、页面落地、CRUD、单测、文档编写 | 主控定接口 → `auto-dev-loop --worker opencode`（或 `orca-dispatch --agent opencode`）自动完成开发 + 测试 + `codex-review` + 打回返工（最多 2 轮）→ 主控验收 | 否（视觉大改方向除外） |
+| **L3 高风险/重难点** | 架构改造、核心算法、高并发/性能、跨项目重构、不可逆变更 | 先冻结写代码 → Antigravity + Codex 交叉出方案（极高风险按需请 `claude-ask`）→ 总监拍板 → 核心难点派 Codex，其余拆成 L2 并行闭环 | **是（先拍板方案）** |
 
 ## 一、三层职级分工矩阵
 
@@ -50,7 +58,15 @@ orca-dispatch --repo <仓库路径> --name feat-user-crud --agent opencode "<完
 orca-dispatch --repo <仓库路径> --name fix-perf-core --agent codex --gitlab-issue <URL或编号> "<完整派活单>"
 ```
 
-### 2. 纯 CLI 隔离派活（无 Orca 或脚本化后台执行）
+### 2. 全自动开发-测试-审查-返工闭环（L2 推荐，解放主控）
+```bash
+git worktree add ../<repo>-wt-<任务名> -b feat/<任务名>
+
+# 自动完成：OpenCode 实现 -> 跑测试 -> codex-review -> 不通过自动喂回报错/意见返工（最多 2 轮）
+auto-dev-loop --dir ../<repo>-wt-<任务名> --worker opencode --test-cmd "npm test" "<完整派活单>"
+```
+
+### 3. 纯 CLI 单步隔离派活（按需手控）
 ```bash
 git worktree add ../<repo>-wt-<任务名> -b feat/<任务名>
 
@@ -63,7 +79,7 @@ codex-worker ../<repo>-wt-<任务名> "<完整派活单>"
 
 **派活单必须写清 4 要素**：① 精确输入/输出接口与文件位置；② 验收标准与需通过的测试；③ 需同步修改的同类位置；④ 禁止事项（不擅自改接口签名、不装未约定依赖、不执行 `git push`）。
 
-### 3. 强制审查（GitLab / Gitee / GitHub 通用，最多 2 轮）
+### 4. 强制审查（GitLab / Gitee / GitHub 通用，最多 2 轮）
 ```bash
 # 审查当前未提交改动
 codex-review --dir <仓库或worktree目录> --uncommitted
@@ -72,7 +88,7 @@ codex-review --dir <仓库或worktree目录> --uncommitted
 codex-review --dir <仓库或worktree目录> --base main
 ```
 
-### 4. Claude 高阶顾问（省额度按需触发）
+### 5. Claude 高阶顾问（省额度按需触发）
 ```bash
 # 仅给用户原话与必要背景，不喂自己草稿避免锚定偏见
 claude-ask --dir <目录> "<重大架构问题与约束>"

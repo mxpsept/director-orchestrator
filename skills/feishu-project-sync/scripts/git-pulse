@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# git-pulse: Local read-only Git repository activity & stale-risk scanner.
+# Pairs with Feishu MCP (`feishu-project-sync`) to detect hidden delays
+# ("marked In Progress in Feishu, but zero commits for 3+ days").
+#
+# Local repo list is stored privately in ~/.gemini/config/director_repos.json
+# (never committed to git).
+
+CONFIG_FILE="$HOME/.gemini/config/director_repos.json"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  git-pulse [--days <N>] [--stale-days <M>] [--json]                Scan all registered repos in ~/.gemini/config/director_repos.json
+  git-pulse --repo <path> [--days <N>] [--stale-days <M>] [--json]  Scan a single local repo
+  git-pulse --scan-dir <dir> [--days <N>] [--json]                  Scan all git repos directly under <dir>
+  git-pulse --add <path> [alias]                                    Register a local repo in ~/.gemini/config/director_repos.json
+  git-pulse --list                                                  List registered repos
+
+Options:
+  --days <N>         Lookback window for commit count & summary (default: 7)
+  --stale-days <M>   Days without commits to flag red stale risk (default: 3)
+  --json             Output machine-readable JSON
+  -h, --help         Show this help message
+EOF
+}
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[git-pulse] Error: 'python3' not found." >&2
+  exit 127
+fi
+
+MODE="config"
+DAYS=7
+STALE_DAYS=3
+JSON_OUT=0
+SINGLE_REPO=""
+SCAN_DIR=""
+ADD_PATH=""
+ADD_ALIAS=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --days)
+      DAYS="$2"
+      shift 2
+      ;;
+    --stale-days)
+      STALE_DAYS="$2"
+      shift 2
+      ;;
+    --json)
+      JSON_OUT=1
+      shift
+      ;;
+    --repo)
+      MODE="single"
+      SINGLE_REPO="$2"
+      shift 2
+      ;;
+    --scan-dir)
+      MODE="scandir"
+      SCAN_DIR="$2"
+      shift 2
+      ;;
+    --add)
+      MODE="add"
+      ADD_PATH="$2"
+      shift 2
+      if [[ $# -gt 0 && "$1" != -* ]]; then
+        ADD_ALIAS="$1"
+        shift
+      fi
+      ;;
+    --list)
+      MODE="list"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "[git-pulse] Unknown argument: ${1}" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+python3 - "${MODE}" "${CONFIG_FILE}" "${DAYS}" "${STALE_DAYS}" "${JSON_OUT}" "${SINGLE_REPO}" "${SCAN_DIR}" "${ADD_PATH}" "${ADD_ALIAS}" <<'PY'
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+mode, config_file, days_s, stale_s, json_out_s, single_repo, scan_dir, add_path, add_alias = sys.argv[1:10]
+days = int(days_s)
+stale_days = int(stale_s)
+json_out = json_out_s == "1"
+
+
+def load_config():
+    if not os.path.exists(config_file):
+        return []
+    with open(config_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return data.get("repos", [])
+
+
+def save_config(repos):
+    os.makedirs(os.path.dirname(config_file), exist_ok=True)
+    with open(config_file, "w", encoding="utf-8") as f:
+        json.dump({"repos": repos}, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def run_git(repo_path, args):
+    res = subprocess.run(
+        ["git", "-C", repo_path] + args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return res.returncode, res.stdout.strip(), res.stderr.strip()
+
+
+def inspect_repo(name, path):
+    abs_path = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isdir(os.path.join(abs_path, ".git")):
+        return {
+            "name": name,
+            "path": abs_path,
+            "status": "error",
+            "error": "Not a valid git repository",
+        }
+
+    _, branch, _ = run_git(abs_path, ["rev-parse", "--abbrev-ref", "HEAD"])
+    rc, log_line, _ = run_git(abs_path, ["log", "-1", "--format=%ct|%an|%s"])
+    now_ts = int(datetime.datetime.now().timestamp())
+
+    if rc == 0 and log_line:
+        parts = log_line.split("|", 2)
+        last_ts = int(parts[0])
+        last_author = parts[1]
+        last_subject = parts[2]
+        idle_days = round((now_ts - last_ts) / 86400.0, 1)
+        last_date = datetime.datetime.fromtimestamp(last_ts).strftime("%Y-%m-%d %H:%M")
+    else:
+        last_author = "-"
+        last_subject = "(no commits)"
+        idle_days = 999.0
+        last_date = "-"
+
+    _, recent_out, _ = run_git(
+        abs_path,
+        ["log", f"--since={days} days ago", "--pretty=format:%h %an: %s", "-n", "10"],
+    )
+    recent_commits = [line for line in recent_out.splitlines() if line.strip()]
+
+    _, porcelain, _ = run_git(abs_path, ["status", "--porcelain"])
+    dirty_files = len([l for l in porcelain.splitlines() if l.strip()])
+
+    if idle_days >= stale_days:
+        risk = "red"
+        risk_label = f"红灯（已静默 {idle_days} 天）"
+    elif idle_days >= max(1, stale_days - 1):
+        risk = "yellow"
+        risk_label = f"黄灯（静默 {idle_days} 天）"
+    else:
+        risk = "green"
+        risk_label = "绿灯（正常推进）"
+
+    return {
+        "name": name,
+        "path": abs_path,
+        "status": "ok",
+        "branch": branch or "HEAD",
+        "last_commit_at": last_date,
+        "last_author": last_author,
+        "last_subject": last_subject,
+        "idle_days": idle_days,
+        "recent_commit_count": len(recent_commits),
+        "recent_commits": recent_commits[:5],
+        "dirty_files": dirty_files,
+        "risk": risk,
+        "risk_label": risk_label,
+    }
+
+
+if mode == "add":
+    abs_p = os.path.abspath(os.path.expanduser(add_path))
+    if not os.path.isdir(os.path.join(abs_p, ".git")):
+        print(f"[git-pulse] 错误：不是有效的 Git 仓库目录：{abs_p}", file=sys.stderr)
+        sys.exit(2)
+    repos = load_config()
+    alias = add_alias or os.path.basename(abs_p)
+    repos = [r for r in repos if os.path.abspath(r["path"]) != abs_p]
+    repos.append({"name": alias, "path": abs_p})
+    save_config(repos)
+    print(f"[OK] 已登记项目仓库：{alias} -> {abs_p}")
+    print(f"     配置文件（仅存本机）：{config_file}")
+    sys.exit(0)
+
+if mode == "list":
+    repos = load_config()
+    if not repos:
+        print(f"尚未登记仓库。运行 git-pulse --add <仓库路径> [项目别名] 添加（配置文件：{config_file}）。")
+        sys.exit(0)
+    for r in repos:
+        print(f"- {r['name']}: {r['path']}")
+    sys.exit(0)
+
+targets = []
+if mode == "single":
+    p = os.path.abspath(os.path.expanduser(single_repo))
+    targets.append((os.path.basename(p), p))
+elif mode == "scandir":
+    root = os.path.abspath(os.path.expanduser(scan_dir))
+    if not os.path.isdir(root):
+        print(f"[git-pulse] 错误：目录不存在：{root}", file=sys.stderr)
+        sys.exit(2)
+    for entry in sorted(os.listdir(root)):
+        full = os.path.join(root, entry)
+        if os.path.isdir(os.path.join(full, ".git")):
+            targets.append((entry, full))
+else:
+    for r in load_config():
+        targets.append((r["name"], r["path"]))
+    if not targets:
+        print(
+            f"尚未登记任何本地仓库。请先运行 git-pulse --add <仓库路径> [项目名]，或使用 git-pulse --scan-dir <项目根目录>。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+results = [inspect_repo(name, path) for name, path in targets]
+
+if json_out:
+    print(json.dumps({"days": days, "stale_days": stale_days, "repos": results}, indent=2, ensure_ascii=False))
+    sys.exit(0)
+
+print(f"=== 代码仓库活跃度巡检（近 {days} 天 / 静默阈值 {stale_days} 天） ===")
+for item in results:
+    if item["status"] != "ok":
+        print(f"[异常] {item['name']} ({item['path']}): {item['error']}")
+        continue
+    icon = {"red": "🔴", "yellow": "🟡", "green": "🟢"}.get(item["risk"], "⚪")
+    dirty_note = f" | 未提交改动 {item['dirty_files']} 个文件" if item["dirty_files"] > 0 else ""
+    print(
+        f"{icon} {item['name']} [{item['branch']}] — {item['risk_label']} | "
+        f"近{days}天提交 {item['recent_commit_count']} 次{dirty_note}"
+    )
+    print(f"   最近提交：{item['last_commit_at']} ({item['last_author']}) {item['last_subject']}")
+PY

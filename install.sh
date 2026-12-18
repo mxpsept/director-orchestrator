@@ -11,8 +11,8 @@ PLUGIN_NAME="director-orchestrator"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DEST="$HOME/.gemini/config/plugins/$PLUGIN_NAME"
 BIN_DEST="$HOME/.local/bin"
-ORCH_SCRIPTS=(claude-ask codex-worker codex-review opencode-worker orca-dispatch)
-FEISHU_SCRIPTS=(setup-feishu-mcp)
+ORCH_SCRIPTS=(claude-ask codex-worker codex-review opencode-worker orca-dispatch auto-dev-loop)
+FEISHU_SCRIPTS=(setup-feishu-mcp git-pulse)
 
 check_env() {
   echo "=== 环境体检 ==="
