@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# orca-dispatch: Dispatch an isolated worktree + agent task into the Orca desktop app
+# so the Director can monitor parallel agent progress visually in Orca.
+#
+# Usage:
+#   orca-dispatch --repo <repo_path> --name <task_name> --agent <opencode|codex|claude> [options] "<prompt>"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  orca-dispatch --repo <repo_path> --name <task_name> --agent <opencode|codex|claude> [options] "<prompt>"
+
+Options:
+  --repo <path>          Local Git repository path (default: current directory)
+  --name <name>          Worktree / task name shown in Orca (required)
+  --agent <id>           Agent to launch in Orca: opencode, codex, claude (default: opencode)
+  --branch <name>        Explicit git branch name (optional)
+  --base-branch <ref>    Base branch to fork from (optional)
+  --model <id>           Override model ID for the launched agent (optional)
+  --gitlab-mr <url>      Link a GitLab merge request URL/number in Orca (optional)
+  --gitlab-issue <url>   Link a GitLab issue URL/number in Orca (optional)
+  --comment <text>       Short status note shown in Orca (optional)
+  --activate             Switch the Orca desktop window to the new worktree
+  -h, --help             Show this help message
+
+Notes:
+  - Requires Orca runtime to be running (`orca open`).
+  - If Orca is unavailable, exit code 127/126 is returned so the orchestrator can fall back
+    smoothly to raw `git worktree` + `opencode-worker` / `codex-worker`.
+EOF
+}
+
+if ! command -v orca >/dev/null 2>&1; then
+  echo "[orca-dispatch] Error: 'orca' CLI not found in PATH. Fall back to git worktree + opencode-worker/codex-worker." >&2
+  exit 127
+fi
+
+REPO_PATH="$(pwd)"
+TASK_NAME=""
+AGENT_ID="opencode"
+BRANCH_NAME=""
+BASE_BRANCH=""
+MODEL_ID=""
+GITLAB_MR=""
+GITLAB_ISSUE=""
+COMMENT_TEXT=""
+ACTIVATE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --repo)
+      REPO_PATH="$2"
+      shift 2
+      ;;
+    --name)
+      TASK_NAME="$2"
+      shift 2
+      ;;
+    --agent)
+      AGENT_ID="$2"
+      shift 2
+      ;;
+    --branch)
+      BRANCH_NAME="$2"
+      shift 2
+      ;;
+    --base-branch)
+      BASE_BRANCH="$2"
+      shift 2
+      ;;
+    --model)
+      MODEL_ID="$2"
+      shift 2
+      ;;
+    --gitlab-mr)
+      GITLAB_MR="$2"
+      shift 2
+      ;;
+    --gitlab-issue)
+      GITLAB_ISSUE="$2"
+      shift 2
+      ;;
+    --comment)
+      COMMENT_TEXT="$2"
+      shift 2
+      ;;
+    --activate)
+      ACTIVATE=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[orca-dispatch] Unknown option: ${1}" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ -z "${TASK_NAME}" ]]; then
+  echo "[orca-dispatch] Error: --name <task_name> is required." >&2
+  usage >&2
+  exit 2
+fi
+
+if [[ $# -eq 0 ]]; then
+  echo "[orca-dispatch] Error: Missing prompt." >&2
+  usage >&2
+  exit 2
+fi
+
+if [[ ! -d "${REPO_PATH}" ]]; then
+  echo "[orca-dispatch] Error: Repository directory does not exist: ${REPO_PATH}" >&2
+  exit 2
+fi
+
+PROMPT="$*"
+
+# Verify Orca runtime is reachable; if not, report cleanly so caller can open Orca or fall back.
+if ! orca status --json >/dev/null 2>&1; then
+  echo "[orca-dispatch] Error: Orca runtime is not reachable. Run 'orca open' first or fall back to opencode-worker / codex-worker." >&2
+  exit 126
+fi
+
+CMD=(orca worktree create --repo "path:${REPO_PATH}" --name "${TASK_NAME}" --agent "${AGENT_ID}" --prompt "${PROMPT}" --json)
+
+if [[ -n "${BRANCH_NAME}" ]]; then
+  CMD+=(--branch "${BRANCH_NAME}")
+fi
+
+if [[ -n "${BASE_BRANCH}" ]]; then
+  CMD+=(--base-branch "${BASE_BRANCH}")
+fi
+
+if [[ -n "${MODEL_ID}" ]]; then
+  CMD+=(--model "${MODEL_ID}")
+fi
+
+if [[ -n "${GITLAB_MR}" ]]; then
+  CMD+=(--gitlab-mr "${GITLAB_MR}")
+fi
+
+if [[ -n "${GITLAB_ISSUE}" ]]; then
+  CMD+=(--gitlab-issue "${GITLAB_ISSUE}")
+fi
+
+if [[ -n "${COMMENT_TEXT}" ]]; then
+  CMD+=(--comment "${COMMENT_TEXT}")
+fi
+
+if [[ "${ACTIVATE}" -eq 1 ]]; then
+  CMD+=(--activate)
+fi
+
+"${CMD[@]}"

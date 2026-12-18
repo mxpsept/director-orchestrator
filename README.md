@@ -1,6 +1,6 @@
 # Director Orchestrator（Antigravity 主控多 Agent 协作插件）
 
-一套面向技术管理者与研发负责人的轻量多 Agent 编排插件：**日常只和 Antigravity 一个主控对话**，由它按任务性质在后台调度 Claude（独立方案顾问）与 Codex（隔离 worktree 写模块 + 自动代码审查），适配自建 GitLab、Gitee 与 GitHub。
+一套面向技术管理者与研发负责人的三层虚拟研发团队编排插件（v2.0）：**日常只在 Antigravity 一个主控窗口指挥，随时在 Orca 桌面端查看各 Agent 并行进度**；由主控自动调度 **OpenCode**（常规业务代码/单测/文档主力）、**Codex**（核心难点攻坚 + 强制代码审查）与 **Claude**（省额度按需触发的重大架构顾问），全面适配自建 GitLab、Gitee 与 GitHub。
 
 ## 目录结构
 
@@ -11,11 +11,13 @@ director-orchestrator/
 │   └── AGENTS.md                                   # 主控行为规则（汇报风格、先问清单、改全与核实）
 ├── skills/
 │   ├── multi-agent-orchestrator/
-│   │   ├── SKILL.md                                # 派活与审查编排指南
+│   │   ├── SKILL.md                                # 三层虚拟研发团队派活与审查编排指南（v2.0）
 │   │   └── scripts/
-│   │       ├── claude-ask                          # Claude 只读顾问封装（第二意见 / 交互文案审稿）
-│   │       ├── codex-worker                        # Codex 沙箱派活封装（配合 git worktree）
-│   │       └── codex-review                        # Codex 通用代码审查封装（GitLab / Gitee / GitHub）
+│   │       ├── orca-dispatch                       # Orca 桌面端可视化并行派活封装（支持关联 GitLab MR/Issue）
+│   │       ├── opencode-worker                     # OpenCode 常规代码/单测/文档主力执行封装
+│   │       ├── codex-worker                        # Codex 沙箱派活封装（核心难点攻坚，配合 git worktree）
+│   │       ├── codex-review                        # Codex 通用强制代码审查封装（GitLab / Gitee / GitHub）
+│   │       └── claude-ask                          # Claude 只读高阶顾问封装（省额度按需触发）
 │   └── feishu-project-sync/
 │       ├── SKILL.md                                # 飞书项目进度、多维表格、文档与群消息汇总技能
 │       └── scripts/
@@ -35,8 +37,8 @@ chmod +x install.sh
 
 脚本会自动完成三件事：
 1. 将本插件软链到 `~/.gemini/config/plugins/director-orchestrator`（Antigravity 自动发现并启用）。
-2. 将 `claude-ask`、`codex-worker`、`codex-review`、`setup-feishu-mcp` 软链到 `~/.local/bin/`。
-3. 运行环境体检，检查 `claude`、`codex`、`git` 是否就绪（缺少某个 CLI 时会自动降级，不影响主控运行）。
+2. 将 `orca-dispatch`、`opencode-worker`、`codex-worker`、`codex-review`、`claude-ask`、`setup-feishu-mcp` 软链到 `~/.local/bin/`。
+3. 运行环境体检，检查 `claude`、`codex`、`opencode`、`orca`、`git` 是否就绪（缺少某个 CLI 时会自动降级，不影响主控运行）。
 
 ### 可选：一键接入飞书官方 MCP
 
@@ -53,9 +55,9 @@ setup-feishu-mcp
 > 完整上手教程、全景流程图与 5 大高频场景提问模板，请直接阅读：**[日常协作教学手册（docs/WORKFLOW_GUIDE.md）](./docs/WORKFLOW_GUIDE.md)**。
 
 安装完成后，**不需要记忆或手动敲任何命令**，照常在 Antigravity 对话即可：
-- **聊重大方案 / 架构选型**：Antigravity 自动并发找 Claude 独立出第二套方案，对比合并后只给你看结论与分歧点。
-- **派发独立后端 / 算法 / 数据处理模块**：Antigravity 定好接口和验收标准，建隔离 `git worktree` 派给 Codex 后台写，写完后自己读 diff 跑测试。
-- **合并到 GitLab / Gitee 主分支前**：自动跑最多 2 轮 `codex-review` 并修复缺陷。
+- **Antigravity 指挥 + Orca 看板**：在 Antigravity 说需求与拍板，派出去的并行任务会自动出现在 Orca 桌面端工位里，随时可围观或接管。
+- **按难度分层用人**：常规前后端业务代码、单测和文档交给 **OpenCode** 高效落地；核心难点与复杂算法交给 **Codex** 攻坚；极高风险的重大架构选型按需调用 **Claude** 交叉评审（省免费版额度）。
+- **强模型强制 Review 兜底**：OpenCode 产出的代码必须经主控跑测试 + **Codex 自动代码审查（最多 2 轮）**通过后，才可合并到 GitLab / Gitee 主分支。
 - **红线兜底**：碰到「先问清单」（删数据、停服、花钱、对外发消息、改方向、改密钥/权限）自动停下请示，其余直接推进到底。
 
 ## 个性化修改

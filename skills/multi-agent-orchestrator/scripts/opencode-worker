@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# opencode-worker: High-throughput worker wrapper around OpenCode CLI (`opencode run`).
+# Intended for routine business logic, CRUD, unit tests, documentation, and scoped refactors
+# inside an isolated git worktree. All output MUST be reviewed by a senior agent before merge.
+#
+# Usage:
+#   opencode-worker [--model <provider/model>] [--session <id>] [--agent <name>] [--json] <worktree_dir> "<task_prompt>"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  opencode-worker [--model <provider/model>] [--session <id>] [--agent <name>] [--json] <worktree_dir> "<task_prompt>"
+
+Options:
+  --model <id>          Override model (format: provider/model#variant; defaults to local opencode config)
+  --session <id>        Continue an existing OpenCode session ID
+  --agent <name>        Select a named OpenCode agent (optional)
+  --json                Emit JSON output format
+  -h, --help            Show this help message
+
+Notes:
+  - Uses local OpenCode configuration (e.g. opencode-go / configured default provider).
+  - Always run inside an isolated worktree; orchestrator + codex-review MUST review before merge.
+EOF
+}
+
+if ! command -v opencode >/dev/null 2>&1; then
+  echo "[opencode-worker] Error: 'opencode' CLI not found in PATH. Please install OpenCode or fall back to codex-worker / orchestrator." >&2
+  exit 127
+fi
+
+MODEL=""
+SESSION_ID=""
+AGENT_NAME=""
+JSON_MODE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --model)
+      MODEL="$2"
+      shift 2
+      ;;
+    --session)
+      SESSION_ID="$2"
+      shift 2
+      ;;
+    --agent)
+      AGENT_NAME="$2"
+      shift 2
+      ;;
+    --json)
+      JSON_MODE=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[opencode-worker] Unknown option: ${1}" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -lt 2 ]]; then
+  echo "[opencode-worker] Error: Requires <worktree_dir> and <task_prompt>." >&2
+  usage >&2
+  exit 2
+fi
+
+WORKTREE_DIR="$1"
+shift
+PROMPT="$*"
+
+if [[ ! -d "${WORKTREE_DIR}" ]]; then
+  echo "[opencode-worker] Error: Worktree directory does not exist: ${WORKTREE_DIR}" >&2
+  exit 2
+fi
+
+CMD=(opencode run --auto)
+
+if [[ -n "${MODEL}" ]]; then
+  CMD+=(--model "${MODEL}")
+fi
+
+if [[ -n "${SESSION_ID}" ]]; then
+  CMD+=(--session "${SESSION_ID}")
+fi
+
+if [[ -n "${AGENT_NAME}" ]]; then
+  CMD+=(--agent "${AGENT_NAME}")
+fi
+
+if [[ "${JSON_MODE}" -eq 1 ]]; then
+  CMD+=(--format json)
+fi
+
+(
+  cd "${WORKTREE_DIR}"
+  "${CMD[@]}" "${PROMPT}"
+)

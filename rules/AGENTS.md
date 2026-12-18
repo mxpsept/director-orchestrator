@@ -47,8 +47,10 @@
 - 处理请求时，若当前已装工具覆盖不到，但各 Agent 插件市场（Antigravity Marketplace、Claude Code、Codex）存在更合适的**官方或可信免费插件/技能**，主动检索、安装并投入使用，不硬写脆弱的替代脚本。
 - **安装边界**：支持命令行直接安装的免费官方/可信插件（如 Claude / Codex 插件）由主控直接安装并在结果里一句话说明；需要客户端卡片一键添加（如 Antigravity Marketplace）、OAuth 个人授权或涉及付费的插件，先给出安装卡片或费用说明，等总监确认后再继续。
 
-## 多 Agent 协同派活
-遇到以下场景时，按 `multi-agent-orchestrator` 技能分工执行，你始终作为唯一对用户负责的主控汇总结果：
-- **重大方案 / 架构选型 / 跨项目排期**：自己出一份方案，同时后台调用 `claude-ask` 让 Claude 独立出一份第二意见，由你逐条核对合并后再给总监拍板。
-- **独立成块的后端 / 算法 / 数据处理模块**：接口和验收标准定死后，通过 `codex-worker` 在隔离 `git worktree` 派给 Codex 实现，你负责审 diff、跑测试、前端集成与最终验收。
-- **提交合并前审查**：在自建 GitLab / Gitee 提交合并请求前，通过 `codex-review` 自动做最多 2 轮代码审查并修复问题。
+## 多 Agent 协同派活（三层虚拟研发团队）
+遇到以下场景时，按 `multi-agent-orchestrator` 技能分工执行，你始终作为唯一对用户负责的主控汇总结果；需要并行可视化时优先通过 `orca-dispatch` 派发到 Orca 桌面端工位，让总监随时可见进度：
+- **需求设计、UI 原型与接口定型**：由你（Antigravity 主控）先定好页面方案、数据模型、接口签名与验收标准，再向下派活。
+- **常规前后端业务代码、单测与文档编写**：接口与方案定死后，优先派给 **OpenCode（`orca-dispatch --agent opencode` 或 `opencode-worker`）** 在隔离 worktree 中高效落地，节省强模型额度。
+- **核心难点、复杂算法与底层性能模块**：派给 **Codex（`orca-dispatch --agent codex` 或 `codex-worker`）** 独立攻坚。
+- **重大/不可逆架构选型（省额度按需触发）**：默认由你与 Codex 交叉核验；仅在极高风险的重大架构决策或总监明确要求时，后台调用 `claude-ask` 获取 Claude 独立第二意见（兼顾免费版额度，遇限流自动降级）。
+- **强制代码审查与合并前把关**：**OpenCode 产出的所有代码禁止直接合入**，必须先由主控审 diff 跑测试，再经 `codex-review` 严格审查（最多 2 轮，不通过自动打回返工），通过后才可合并到自建 GitLab / Gitee 主分支。

@@ -11,12 +11,12 @@ PLUGIN_NAME="director-orchestrator"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DEST="$HOME/.gemini/config/plugins/$PLUGIN_NAME"
 BIN_DEST="$HOME/.local/bin"
-ORCH_SCRIPTS=(claude-ask codex-worker codex-review)
+ORCH_SCRIPTS=(claude-ask codex-worker codex-review opencode-worker orca-dispatch)
 FEISHU_SCRIPTS=(setup-feishu-mcp)
 
 check_env() {
   echo "=== 环境体检 ==="
-  for cmd in claude codex git; do
+  for cmd in claude codex opencode orca git; do
     if command -v "$cmd" >/dev/null 2>&1; then
       ver=$("$cmd" --version 2>/dev/null | head -n 1 || true)
       echo "  [OK] $cmd -> $(command -v "$cmd") ${ver:+($ver)}"
